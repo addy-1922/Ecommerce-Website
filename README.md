@@ -1,6 +1,14 @@
-# E-Commerce Platform — Django REST API
+# ShopMate — Django E-Commerce Platform
 
-A Django e-commerce application being upgraded with a versioned REST API. The existing server-rendered storefront remains available while API functionality is added incrementally.
+A Django e-commerce application with a refreshed server-rendered storefront and a versioned REST API.
+
+## Storefront
+
+- Responsive Django template storefront with custom CSS
+- Product catalogue with demo product photography
+- Search by product name and description
+- Product detail pages and existing session-cart integration
+- Seed the demo catalogue with: `python manage.py seed_demo_products`
 
 ## Backend stack
 
@@ -37,9 +45,9 @@ Product list supports `?search=`, `?ordering=price`, `?ordering=-price`, and pag
 ## Local setup
 
 ```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
+python -m venv venv
+# Windows: venv\\Scripts\\activate
+# macOS/Linux: source venv/bin/activate
 pip install -r requirements.txt
 ```
 
@@ -47,9 +55,12 @@ Copy `.env.example` to `.env` and set a unique `DJANGO_SECRET_KEY`. If using Pos
 
 ```bash
 python manage.py migrate
+python manage.py seed_demo_products
 python manage.py createsuperuser
 python manage.py runserver
 ```
+
+Storefront: `http://127.0.0.1:8000/`
 
 Swagger UI: `http://127.0.0.1:8000/api/docs/`
 
@@ -65,4 +76,4 @@ Never commit real secrets, database files, media uploads, or environment files. 
 
 ## Development status
 
-This is the first API foundation milestone. Payment processing, persistent cart APIs, inventory reservation, idempotent checkout, audit events, and automated integration/CI deployment checks are follow-up milestones. Do not describe the project as fully production-ready until those workflows are implemented, tested, and deployed.
+This is an incremental development project. Payment processing, persistent cart APIs, inventory reservation, idempotent checkout, audit events, and automated integration/CI deployment checks remain follow-up milestones. Do not describe the project as fully production-ready until those workflows are implemented, tested, and deployed.
