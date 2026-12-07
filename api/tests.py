@@ -207,6 +207,7 @@ class ProductApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
         self.product.refresh_from_db()
+        self.product.refresh_from_db()
         self.assertEqual(self.product.price, Decimal("499.00"))
 
     def test_normal_user_cannot_delete_product(self):
