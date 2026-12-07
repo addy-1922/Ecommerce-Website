@@ -41,7 +41,6 @@ def checkout(request):
 @login_required
 @require_POST
 def place_order(request):
-    cart = Cart(request)
     cart_data = request.session.get("cart", {})
 
     if not cart_data:
@@ -82,8 +81,9 @@ def place_order(request):
                         f"Only {product.stock} unit(s) of {product.name} are available."
                     )
 
-                total_amount += product.price * quantity
-                order_items.append((product, quantity))
+                unit_price = product.price
+                total_amount += unit_price * quantity
+                order_items.append((product, quantity, unit_price))
 
             if total_amount <= 0:
                 raise ValueError("The order total must be greater than zero.")
@@ -93,11 +93,12 @@ def place_order(request):
                 total_amount=total_amount,
             )
 
-            for product, quantity in order_items:
+            for product, quantity, unit_price in order_items:
                 OrderItem.objects.create(
                     order=order,
                     product=product,
                     quantity=quantity,
+                    unit_price=unit_price,
                 )
                 product.stock -= quantity
                 product.save(update_fields=["stock"])
