@@ -23,6 +23,9 @@ class Order(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     is_paid = models.BooleanField(default=False)
+    gateway_order_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    gateway_payment_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    payment_status = models.CharField(max_length=20, default="pending")
     idempotency_key = models.UUIDField(
         unique=True,
         null=True,
@@ -47,3 +50,13 @@ class OrderItem(models.Model):
 
     def __str__(self):
         return f"{self.quantity} x {self.product.name}"
+
+
+class PaymentWebhookEvent(models.Model):
+    event_id = models.CharField(max_length=100, unique=True)
+    event_type = models.CharField(max_length=100)
+    received_at = models.DateTimeField(auto_now_add=True)
+    processed = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"{self.event_type}: {self.event_id}"
