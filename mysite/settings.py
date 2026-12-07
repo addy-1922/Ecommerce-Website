@@ -90,8 +90,15 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "mysite.wsgi.application"
 ASGI_APPLICATION = "mysite.asgi.application"
+LOGIN_URL = "login"
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DEBUG and not DATABASE_URL:
+    raise ImproperlyConfigured(
+        "DATABASE_URL must be set when DJANGO_DEBUG is False. "
+        "Configure a managed PostgreSQL database for production."
+    )
+
 if DATABASE_URL:
     DATABASES = {
         "default": dj_database_url.parse(
