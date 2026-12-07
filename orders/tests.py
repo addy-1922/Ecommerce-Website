@@ -214,3 +214,52 @@ class RazorpayPaymentTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(PaymentWebhookEvent.objects.count(), 0)
+
+
+from datetime import timedelta
+from django.core.management import call_command
+from django.utils import timezone
+
+
+class ExpiredOrderStockReleaseTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="expiry_user", password="StrongPass!2026")
+        self.product = Product.objects.create(
+            name="Reserved Product", price=Decimal("50.00"),
+            description="Reservation test", stock=4, active=True,
+        )
+        self.order = Order.objects.create(
+            user=self.user, total_amount=Decimal("100.00"),
+            payment_expires_at=timezone.now() - timedelta(minutes=1),
+        )
+        OrderItem.objects.create(
+            order=self.order, product=self.product, quantity=2,
+            unit_price=Decimal("50.00"),
+        )
+        self.product.stock = 2
+        self.product.save(update_fields=["stock"])
+
+    def test_expired_unpaid_order_releases_stock(self):
+        call_command("release_expired_orders")
+        self.product.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(self.product.stock, 4)
+        self.assertTrue(self.order.stock_released)
+        self.assertEqual(self.order.payment_status, "expired")
+        self.assertFalse(self.order.is_paid)
+
+    def test_running_expiry_command_twice_does_not_double_release(self):
+        call_command("release_expired_orders")
+        call_command("release_expired_orders")
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock, 4)
+
+    def test_paid_order_stock_is_never_released(self):
+        self.order.is_paid = True
+        self.order.payment_status = "captured"
+        self.order.save(update_fields=["is_paid", "payment_status"])
+        call_command("release_expired_orders")
+        self.product.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(self.product.stock, 2)
+        self.assertFalse(self.order.stock_released)
