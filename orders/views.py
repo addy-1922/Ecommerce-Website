@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 
 import razorpay
@@ -13,11 +14,13 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
+from django.utils import timezone
 
 from cart.cart import Cart
 from myapp.models import Product
 from .forms import AddressForm
 from .models import Address, Order, OrderItem, PaymentWebhookEvent
+from .services import release_expired_order_stock
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +106,12 @@ def place_order(request):
                 items.append((product, qty, product.price))
             if total <= 0:
                 raise ValueError("Order total must be greater than zero.")
-            order = Order.objects.create(user=request.user, total_amount=total, idempotency_key=key)
+            order = Order.objects.create(
+                user=request.user,
+                total_amount=total,
+                idempotency_key=key,
+                payment_expires_at=timezone.now() + timedelta(minutes=15),
+            )
             for product, qty, price in items:
                 OrderItem.objects.create(order=order, product=product, quantity=qty, unit_price=price)
                 product.stock -= qty
@@ -135,6 +143,9 @@ def create_razorpay_order(request):
     order = get_object_or_404(Order, pk=order_id, user=request.user)
     if order.is_paid:
         return JsonResponse({"success": False, "error": "Order is already paid."}, status=409)
+    if order.stock_released or (order.payment_expires_at and order.payment_expires_at <= timezone.now()):
+        release_expired_order_stock(order.pk)
+        return JsonResponse({"success": False, "error": "This order has expired. Please place a new order."}, status=410)
     if order.gateway_order_id:
         return JsonResponse({"success": True, "razorpay_order_id": order.gateway_order_id,
             "amount": int(order.total_amount * 100), "currency": "INR", "key_id": settings.RAZORPAY_KEY_ID})
@@ -182,6 +193,14 @@ def verify_razorpay_payment(request):
     if payment.get("status") == "captured":
         with transaction.atomic():
             locked = Order.objects.select_for_update().get(pk=order.pk)
+            if locked.stock_released or (locked.payment_expires_at and locked.payment_expires_at <= timezone.now()):
+                release_expired_order_stock(locked.pk)
+                locked.refresh_from_db()
+                locked.payment_status = "refund_required"
+                locked.gateway_payment_id = payment_id
+                locked.save(update_fields=["payment_status", "gateway_payment_id"])
+                return JsonResponse({"success": True, "paid": False, "refund_required": True,
+                    "message": "Payment was captured after the reservation expired. Support must review/refund this payment."})
             locked.is_paid = True
             locked.payment_status = "captured"
             locked.gateway_payment_id = payment_id
@@ -223,10 +242,17 @@ def razorpay_webhook(request):
                 order = Order.objects.select_for_update().filter(gateway_order_id=payment.get("order_id")).first()
                 if (order and payment.get("currency") == "INR"
                     and int(payment.get("amount", -1)) == int(order.total_amount * 100)):
-                    order.is_paid = True
-                    order.payment_status = "captured"
-                    order.gateway_payment_id = payment.get("id")
-                    order.save(update_fields=["is_paid", "payment_status", "gateway_payment_id"])
+                    if order.stock_released or (order.payment_expires_at and order.payment_expires_at <= timezone.now()):
+                        release_expired_order_stock(order.pk)
+                        order.refresh_from_db()
+                        order.payment_status = "refund_required"
+                        order.gateway_payment_id = payment.get("id")
+                        order.save(update_fields=["payment_status", "gateway_payment_id"])
+                    else:
+                        order.is_paid = True
+                        order.payment_status = "captured"
+                        order.gateway_payment_id = payment.get("id")
+                        order.save(update_fields=["is_paid", "payment_status", "gateway_payment_id"])
             event.processed = True
             event.save(update_fields=["processed"])
     except (IntegrityError, TypeError, ValueError):
