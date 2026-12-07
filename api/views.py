@@ -35,6 +35,8 @@ class ProductViewSet(viewsets.ModelViewSet):
     serializer_class = ProductSerializer
     permission_classes = (IsAdminOrReadOnly,)
     lookup_field = "slug"
+    search_fields = ("name", "description")
+    ordering_fields = ("price", "name", "stock")
 
     def get_queryset(self):
         queryset = Product.objects.all()
