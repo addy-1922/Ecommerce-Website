@@ -1,29 +1,8 @@
 {% extends 'myapp/base.html' %}
-<!--Comment-->
+{% block title %}ShopMate | Everyday tech, thoughtfully selected{% endblock %}
 {% block body %}
-<div>
-  <h1 class="text-2xl px-32 pt-10">Today's deals</h1>
-  <div class="px-32">
-    <hr class="border-t border-gray-300 my-6" />
-  </div>
-  <div class="grid grid-cols-4 px-32 gap-6">
-    {% for product in products %}
-    <div class="rounded-lg shadow-lg p-4">
-      <img
-        class="rounded-md mb-4 w-80 h-80 object-cover mx-auto"
-        src="{{product.image.url}}"
-        alt=""
-      />
-      <a class="text-lg font-semibold" href="{{product.get_absolute_url}}"
-        >{{product.name}}</a
-      >
-      <p class="text-gray-600">{{product.description}}</p>
-      <p class="text-green-500 font-bold mt-2 text-lg">${{product.price}}</p>
-    </div>
-    {% endfor %}
-  </div>
-</div>
-
-<!--Comment-->
+<section class="hero"><div class="hero-copy"><span class="eyebrow"><i></i> THE EVERYDAY EDIT</span><h1>Small upgrades.<br><em>Big difference.</em></h1><p>Thoughtful tech and everyday essentials that make the little things feel better.</p><a class="primary-button" href="#products">Explore the collection <span>↗</span></a><div class="hero-note">✦ Curated picks for work, play and everything between</div></div><div class="hero-art"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="hero-object"><span>✳</span><small>THE DAILY<br>ESSENTIAL</small></div><div class="floating-tag tag-top">DESIGNED FOR YOU ✦</div><div class="floating-tag tag-bottom">GOOD THINGS INSIDE ↗</div></div></section>
+<section class="collection-section" id="products"><div class="section-heading"><div><span class="eyebrow">THE SHOP</span><h2>{% if q %}Search results{% else %}Find your next favourite{% endif %}</h2><p>{% if q %}Showing matches for “{{ q }}”{% else %}Useful things. Lovely details. Zero fuss.{% endif %}</p></div><span class="result-count">{{ products|length }} product{{ products|length|pluralize }}</span></div>
+{% if products %}<div class="product-grid">{% for product in products %}<article class="product-card"><a href="{{ product.get_absolute_url }}"><div class="product-image">{% if product.image.name|slice:":4" == "http" %}<img src="{{ product.image.name }}" alt="{{ product.name }}" loading="lazy">{% else %}<img src="{{ product.image.url }}" alt="{{ product.name }}" loading="lazy">{% endif %}<span class="image-arrow">↗</span></div></a><div class="product-info"><div class="product-meta"><span>SHOPMATE SELECT</span>{% if product.stock > 0 %}<span class="stock">● IN STOCK</span>{% else %}<span class="out-stock">SOLD OUT</span>{% endif %}</div><a class="product-name" href="{{ product.get_absolute_url }}">{{ product.name }}</a><div class="product-bottom"><b>₹{{ product.price|floatformat:0 }}</b><a href="{{ product.get_absolute_url }}">View item →</a></div></div></article>{% endfor %}</div>{% else %}<div class="empty-state"><span>⌕</span><h3>No products found</h3><p>Try another search term or browse the full collection.</p><a class="primary-button" href="{% url 'index' %}">View all products</a></div>{% endif %}</section>
+<section class="promise-strip"><div>✦ <b>Thoughtful picks</b><small>Only the good stuff</small></div><div>↗ <b>Easy discovery</b><small>Find what fits your day</small></div><div>♡ <b>Made for everyday</b><small>Useful, reliable essentials</small></div></section>
 {% endblock %}
-<h1>This is the index page</h1>
