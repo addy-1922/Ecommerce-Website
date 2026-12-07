@@ -1,7 +1,8 @@
+import uuid
 from decimal import Decimal
 
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
@@ -10,6 +11,17 @@ from cart.cart import Cart
 from myapp.models import Product
 from .forms import AddressForm
 from .models import Address, Order, OrderItem
+
+
+def _order_response(order, duplicate=False):
+    return JsonResponse({
+        "success": True,
+        "order_id": order.pk,
+        "duplicate": duplicate,
+        "message": "Order already processed." if duplicate else (
+            "Order placed successfully. Payment is still pending."
+        ),
+    })
 
 
 @login_required
@@ -35,15 +47,39 @@ def add_address(request):
 @login_required
 def checkout(request):
     address = Address.objects.filter(user=request.user).first()
-    return render(request, "orders/checkout.html", {"address": address})
+    idempotency_key = request.session.get("checkout_idempotency_key")
+    if not idempotency_key:
+        idempotency_key = str(uuid.uuid4())
+        request.session["checkout_idempotency_key"] = idempotency_key
+    return render(
+        request,
+        "orders/checkout.html",
+        {"address": address, "idempotency_key": idempotency_key},
+    )
 
 
 @login_required
 @require_POST
 def place_order(request):
-    cart_data = request.session.get("cart", {})
+    try:
+        idempotency_key = uuid.UUID(request.POST.get("idempotency_key", ""))
+    except (TypeError, ValueError, AttributeError):
+        return JsonResponse(
+            {"success": False, "error": "A valid checkout request key is required."},
+            status=400,
+        )
 
-    if not cart_data:
+    existing_order = Order.objects.filter(idempotency_key=idempotency_key).first()
+    if existing_order:
+        if existing_order.user_id != request.user.id:
+            return JsonResponse(
+                {"success": False, "error": "This checkout key is not valid for this account."},
+                status=409,
+            )
+        return _order_response(existing_order, duplicate=True)
+
+    cart_data = request.session.get("cart", {})
+    if not isinstance(cart_data, dict) or not cart_data:
         return JsonResponse(
             {"success": False, "error": "Your cart is empty."},
             status=400,
@@ -91,6 +127,7 @@ def place_order(request):
             order = Order.objects.create(
                 user=request.user,
                 total_amount=total_amount,
+                idempotency_key=idempotency_key,
             )
 
             for product, quantity, unit_price in order_items:
@@ -104,19 +141,25 @@ def place_order(request):
                 product.save(update_fields=["stock"])
 
         request.session.pop("cart", None)
+        if request.session.get("checkout_idempotency_key") == str(idempotency_key):
+            request.session.pop("checkout_idempotency_key", None)
         request.session.modified = True
 
+    except IntegrityError:
+        # A concurrent request may have committed this same key first.
+        existing_order = Order.objects.filter(
+            idempotency_key=idempotency_key
+        ).first()
+        if existing_order and existing_order.user_id == request.user.id:
+            return _order_response(existing_order, duplicate=True)
+        raise
     except ValueError as error:
         return JsonResponse(
             {"success": False, "error": str(error)},
             status=400,
         )
 
-    return JsonResponse({
-        "success": True,
-        "order_id": order.pk,
-        "message": "Order placed successfully. Payment is still pending.",
-    })
+    return _order_response(order)
 
 
 @login_required
