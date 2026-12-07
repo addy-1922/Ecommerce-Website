@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -205,7 +207,7 @@ class ProductApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
         self.product.refresh_from_db()
-        self.assertEqual(self.product.price, 499.0)
+        self.assertEqual(self.product.price, Decimal("499.00"))
 
     def test_normal_user_cannot_delete_product(self):
         self.client.force_authenticate(user=self.user)
