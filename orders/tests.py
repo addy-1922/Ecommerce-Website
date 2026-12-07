@@ -128,3 +128,89 @@ class CheckoutSecurityTests(TestCase):
         self.assertEqual(Order.objects.count(), 0)
         self.product.refresh_from_db()
         self.assertEqual(self.product.stock, 5)
+
+
+from unittest.mock import patch
+import hashlib
+import hmac
+import json
+from django.test import override_settings
+from orders.models import PaymentWebhookEvent
+
+
+@override_settings(
+    RAZORPAY_KEY_ID="rzp_test_key",
+    RAZORPAY_KEY_SECRET="test_secret",
+    RAZORPAY_WEBHOOK_SECRET="webhook_secret",
+)
+class RazorpayPaymentTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="razor_user", password="StrongPass!2026")
+        self.order = Order.objects.create(
+            user=self.user, total_amount=Decimal("125.00"),
+            gateway_order_id="order_test_123",
+        )
+
+    @patch("orders.views._razorpay_client")
+    def test_existing_gateway_order_is_reused(self, factory):
+        self.client.login(username="razor_user", password="StrongPass!2026")
+        response = self.client.post(reverse("razorpay-create-order"), {"order_id": self.order.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["razorpay_order_id"], "order_test_123")
+        factory.assert_not_called()
+
+    @patch("orders.views._razorpay_client")
+    def test_valid_signature_and_captured_payment_mark_order_paid(self, factory):
+        factory.return_value.payment.fetch.return_value = {
+            "order_id": "order_test_123", "amount": 12500,
+            "currency": "INR", "status": "captured",
+        }
+        payment_id = "pay_test_123"
+        signature = hmac.new(b"test_secret", f"order_test_123|{payment_id}".encode(), hashlib.sha256).hexdigest()
+        self.client.login(username="razor_user", password="StrongPass!2026")
+        response = self.client.post(reverse("razorpay-verify-payment"), {
+            "order_id": self.order.pk, "razorpay_order_id": "order_test_123",
+            "razorpay_payment_id": payment_id, "razorpay_signature": signature,
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["paid"])
+        self.order.refresh_from_db()
+        self.assertTrue(self.order.is_paid)
+
+    @patch("orders.views._razorpay_client")
+    def test_invalid_payment_signature_does_not_mark_order_paid(self, factory):
+        self.client.login(username="razor_user", password="StrongPass!2026")
+        response = self.client.post(reverse("razorpay-verify-payment"), {
+            "order_id": self.order.pk, "razorpay_order_id": "order_test_123",
+            "razorpay_payment_id": "pay_test_123", "razorpay_signature": "invalid",
+        })
+        self.assertEqual(response.status_code, 400)
+        self.order.refresh_from_db()
+        self.assertFalse(self.order.is_paid)
+
+    def test_webhook_verifies_signature_and_deduplicates_event(self):
+        payload = {"event": "payment.captured", "payload": {"payment": {"entity": {
+            "id": "pay_webhook", "order_id": "order_test_123", "amount": 12500, "currency": "INR"
+        }}}}
+        body = json.dumps(payload, separators=(",", ":")).encode()
+        signature = hmac.new(b"webhook_secret", body, hashlib.sha256).hexdigest()
+        kwargs = {
+            "data": body, "content_type": "application/json",
+            "HTTP_X_RAZORPAY_SIGNATURE": signature, "HTTP_X_RAZORPAY_EVENT_ID": "evt_test_1",
+        }
+        first = self.client.post(reverse("razorpay-webhook"), **kwargs)
+        second = self.client.post(reverse("razorpay-webhook"), **kwargs)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(PaymentWebhookEvent.objects.count(), 1)
+        self.order.refresh_from_db()
+        self.assertTrue(self.order.is_paid)
+
+    def test_invalid_webhook_signature_is_rejected(self):
+        response = self.client.post(
+            reverse("razorpay-webhook"), data=b'{"event":"payment.captured"}',
+            content_type="application/json", HTTP_X_RAZORPAY_SIGNATURE="bad",
+            HTTP_X_RAZORPAY_EVENT_ID="evt_bad",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(PaymentWebhookEvent.objects.count(), 0)
