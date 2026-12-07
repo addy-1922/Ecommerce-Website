@@ -1,7 +1,7 @@
 {% extends 'myapp/base.html' %} {% block body %}
 
 <h1>This is a checkout page</h1>
-<form action="">
+<form id="checkout-form" action="">
   <h1>Complete your order</h1>
   <p>Please recheck your address on which the items would be shipped</p>
   <label for="">Full Name</label>
@@ -30,22 +30,28 @@
     <label for="">Country</label>
     <input type="text" value="{{ address.country }}" name="" id="" />
   </div>
+  <input type="hidden" id="idempotency_key" name="idempotency_key" value="{{ idempotency_key }}" />
   <button type="submit">Complete Order</button>
 </form>
 <script>
-  $(document).on("submit", function (e) {
+  $("#checkout-form").on("submit", function (e) {
     e.preventDefault();
+    const $form = $(this);
+    const $button = $form.find('button[type="submit"]');
+    $button.prop("disabled", true);
+
     $.ajax({
       type: "POST",
       url: "{% url 'place-order' %}",
       data: {
-        csrfmiddlewaretoken: "{{csrf_token}}",
-        action: "post",
+        csrfmiddlewaretoken: "{{ csrf_token }}",
+        idempotency_key: $("#idempotency_key").val(),
       },
       success: function (json) {
         window.location.replace("{% url 'order-success' %}");
       },
-      error: function () {
+      error: function (xhr) {
+        $button.prop("disabled", false);
         window.location.replace("{% url 'order-failed' %}");
       },
     });
