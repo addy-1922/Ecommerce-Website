@@ -1,5 +1,6 @@
 {% extends 'myapp/base.html' %} {% block body %}
 <h1>Checkout</h1>
+<p>Your items are reserved for 15 minutes. Complete payment before the reservation expires.</p>
 <p>Please recheck your shipping address.</p>
 {% if address %}
 <p>{{ address.full_name }}<br>{{ address.line1 }} {{ address.line2 }}<br>{{ address.city }}, {{ address.state }} {{ address.postal_code }}<br>{{ address.country }}</p>
