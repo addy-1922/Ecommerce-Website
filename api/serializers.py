@@ -59,7 +59,6 @@ class AddressSerializer(serializers.ModelSerializer):
 
 class OrderItemSerializer(serializers.ModelSerializer):
     product_name = serializers.CharField(source="product.name", read_only=True)
-    unit_price = serializers.DecimalField(source="product.price", max_digits=10, decimal_places=2, read_only=True)
     line_total = serializers.SerializerMethodField()
 
     class Meta:
@@ -68,7 +67,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_line_total(self, obj):
-        return obj.product.price * obj.quantity
+        return obj.total_price
 
 
 class OrderSerializer(serializers.ModelSerializer):
