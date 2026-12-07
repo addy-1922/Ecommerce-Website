@@ -133,9 +133,6 @@ def place_order(request):
 @login_required
 @require_POST
 def create_razorpay_order(request):
-    client = _razorpay_client()
-    if client is None:
-        return JsonResponse({"success": False, "error": "Razorpay Test Mode credentials are not configured."}, status=503)
     try:
         order_id = int(request.POST.get("order_id", ""))
     except (TypeError, ValueError):
@@ -146,9 +143,13 @@ def create_razorpay_order(request):
     if order.stock_released or (order.payment_expires_at and order.payment_expires_at <= timezone.now()):
         release_expired_order_stock(order.pk)
         return JsonResponse({"success": False, "error": "This order has expired. Please place a new order."}, status=410)
+    # Reuse an existing gateway order without creating a new SDK client or API request.
     if order.gateway_order_id:
         return JsonResponse({"success": True, "razorpay_order_id": order.gateway_order_id,
             "amount": int(order.total_amount * 100), "currency": "INR", "key_id": settings.RAZORPAY_KEY_ID})
+    client = _razorpay_client()
+    if client is None:
+        return JsonResponse({"success": False, "error": "Razorpay Test Mode credentials are not configured."}, status=503)
     try:
         remote = client.order.create(data={"amount": int(order.total_amount * 100), "currency": "INR",
             "receipt": f"order_{order.pk}", "notes": {"internal_order_id": str(order.pk)}})
