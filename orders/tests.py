@@ -264,29 +264,24 @@ class ExpiredOrderStockReleaseTests(TestCase):
         self.assertEqual(self.product.stock, 2)
         self.assertFalse(self.order.stock_released)
 
+    @override_settings(
+        RAZORPAY_KEY_ID="rzp_test_key",
+        RAZORPAY_KEY_SECRET="test_secret",
+        RAZORPAY_WEBHOOK_SECRET="webhook_secret",
+    )
     @patch("orders.views._razorpay_client")
     def test_captured_payment_after_reservation_expiry_is_flagged_for_refund(self, factory):
         factory.return_value.payment.fetch.return_value = {
-            "order_id": "order_test_123", "amount": 12500,
+            "order_id": "order_test_123", "amount": 10000,
             "currency": "INR", "status": "captured",
         }
-        self.order.payment_expires_at = timezone.now() - timedelta(minutes=1)
-        self.order.save(update_fields=["payment_expires_at"])
-        product = Product.objects.create(
-            name="Late Payment Product", price=Decimal("125.00"),
-            description="Late payment test", stock=3, active=True,
-        )
-        OrderItem.objects.create(
-            order=self.order, product=product, quantity=1,
-            unit_price=Decimal("125.00"),
-        )
-        product.stock = 2
-        product.save(update_fields=["stock"])
+        self.order.gateway_order_id = "order_test_123"
+        self.order.save(update_fields=["gateway_order_id"])
         payment_id = "pay_late_123"
         signature = hmac.new(
             b"test_secret", f"order_test_123|{payment_id}".encode(), hashlib.sha256
         ).hexdigest()
-        self.client.login(username="razor_user", password="StrongPass!2026")
+        self.client.login(username="expiry_user", password="StrongPass!2026")
         response = self.client.post(reverse("razorpay-verify-payment"), {
             "order_id": self.order.pk, "razorpay_order_id": "order_test_123",
             "razorpay_payment_id": payment_id, "razorpay_signature": signature,
@@ -294,8 +289,8 @@ class ExpiredOrderStockReleaseTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["refund_required"])
         self.order.refresh_from_db()
-        product.refresh_from_db()
+        self.product.refresh_from_db()
         self.assertFalse(self.order.is_paid)
         self.assertTrue(self.order.stock_released)
         self.assertEqual(self.order.payment_status, "refund_required")
-        self.assertEqual(product.stock, 3)
+        self.assertEqual(self.product.stock, 4)
