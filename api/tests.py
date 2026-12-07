@@ -84,7 +84,7 @@ class AddressApiTests(APITestCase):
         response = self.client.get("/api/v1/addresses/")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        returned_ids = [item["id"] for item in response.data]
+        returned_ids = [item["id"] for item in response.data["results"]]
         self.assertIn(self.address_a.id, returned_ids)
         self.assertNotIn(self.address_b.id, returned_ids)
 
@@ -104,7 +104,7 @@ class AddressApiTests(APITestCase):
                 "full_name": "New Address",
                 "phone": "9876543212",
                 "line1": "New Street",
-                "line2": "",
+                "line2": "Apartment 1",
                 "city": "Pune",
                 "state": "Maharashtra",
                 "postal_code": "411003",
@@ -143,7 +143,7 @@ class OrderApiTests(APITestCase):
         response = self.client.get("/api/v1/orders/")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        returned_ids = [item["id"] for item in response.data]
+        returned_ids = [item["id"] for item in response.data["results"]]
         self.assertIn(self.order_a.id, returned_ids)
         self.assertNotIn(self.order_b.id, returned_ids)
 
