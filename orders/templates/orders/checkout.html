@@ -1,60 +1,61 @@
 {% extends 'myapp/base.html' %} {% block body %}
-
-<h1>This is a checkout page</h1>
-<form id="checkout-form" action="">
-  <h1>Complete your order</h1>
-  <p>Please recheck your address on which the items would be shipped</p>
-  <label for="">Full Name</label>
-  <input type="text" value="{{ address.full_name }}" name="" id="" />
-  <div>
-    <label for="">Address 1</label>
-    <input type="text" value="{{ address.line1 }}" name="" id="" />
-  </div>
-  <div>
-    <label for="">Address 2</label>
-    <input type="text" value="{{ address.line2 }}" name="" id="" />
-  </div>
-  <div>
-    <label for="">City</label>
-    <input type="text" value="{{ address.city }}" name="" id="" />
-  </div>
-  <div>
-    <label for="">State</label>
-    <input type="text" value="{{ address.state }}" name="" id="" />
-  </div>
-  <div>
-    <label for="">postal code</label>
-    <input type="text" value="{{ address.postal_code }}" name="" id="" />
-  </div>
-  <div>
-    <label for="">Country</label>
-    <input type="text" value="{{ address.country }}" name="" id="" />
-  </div>
-  <input type="hidden" id="idempotency_key" name="idempotency_key" value="{{ idempotency_key }}" />
-  <button type="submit">Complete Order</button>
+<h1>Checkout</h1>
+<p>Please recheck your shipping address.</p>
+{% if address %}
+<p>{{ address.full_name }}<br>{{ address.line1 }} {{ address.line2 }}<br>{{ address.city }}, {{ address.state }} {{ address.postal_code }}<br>{{ address.country }}</p>
+{% else %}
+<p>Please <a href="{% url 'add_address' %}">add a shipping address</a> before checkout.</p>
+{% endif %}
+<form id="checkout-form">
+  <input type="hidden" id="idempotency_key" value="{{ idempotency_key }}">
+  <button type="submit" id="pay-button" {% if not razorpay_key_id or not address %}disabled{% endif %}>Place order and pay</button>
 </form>
+{% if not razorpay_key_id %}<p>Razorpay is not configured. Ask the administrator to add Test Mode credentials.</p>{% endif %}
+<p id="payment-message" role="status"></p>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
-  $("#checkout-form").on("submit", function (e) {
-    e.preventDefault();
-    const $form = $(this);
-    const $button = $form.find('button[type="submit"]');
-    $button.prop("disabled", true);
-
-    $.ajax({
-      type: "POST",
-      url: "{% url 'place-order' %}",
-      data: {
-        csrfmiddlewaretoken: "{{ csrf_token }}",
-        idempotency_key: $("#idempotency_key").val(),
-      },
-      success: function (json) {
-        window.location.replace("{% url 'order-success' %}");
-      },
-      error: function (xhr) {
-        $button.prop("disabled", false);
-        window.location.replace("{% url 'order-failed' %}");
-      },
+$("#checkout-form").on("submit", function(e) {
+  e.preventDefault();
+  const button = $("#pay-button"), message = $("#payment-message");
+  button.prop("disabled", true); message.text("Creating order...");
+  $.post("{% url 'place-order' %}", {
+    csrfmiddlewaretoken: "{{ csrf_token }}",
+    idempotency_key: $("#idempotency_key").val()
+  }).done(function(order) {
+    $.post("{% url 'razorpay-create-order' %}", {
+      csrfmiddlewaretoken: "{{ csrf_token }}", order_id: order.order_id
+    }).done(function(paymentOrder) {
+      const checkout = new Razorpay({
+        key: paymentOrder.key_id, amount: paymentOrder.amount,
+        currency: paymentOrder.currency, name: "Ecommerce Store",
+        description: "Order #" + order.order_id, order_id: paymentOrder.razorpay_order_id,
+        handler: function(result) {
+          message.text("Verifying payment...");
+          $.post("{% url 'razorpay-verify-payment' %}", {
+            csrfmiddlewaretoken: "{{ csrf_token }}", order_id: order.order_id,
+            razorpay_payment_id: result.razorpay_payment_id,
+            razorpay_order_id: result.razorpay_order_id,
+            razorpay_signature: result.razorpay_signature
+          }).done(function(status) {
+            if (status.paid) window.location.replace("{% url 'order-success' %}");
+            else { message.text(status.message); button.prop("disabled", false); }
+          }).fail(function(xhr) {
+            message.text(xhr.responseJSON?.error || "Verification pending. Do not submit another order; check payment status.");
+            button.prop("disabled", false);
+          });
+        },
+        modal: { ondismiss: function() {
+          message.text("Checkout closed. Your order remains unpaid; you can retry payment.");
+          button.prop("disabled", false);
+        }}
+      });
+      checkout.open();
+    }).fail(function(xhr) {
+      message.text(xhr.responseJSON?.error || "Could not start payment."); button.prop("disabled", false);
     });
+  }).fail(function(xhr) {
+    message.text(xhr.responseJSON?.error || "Could not create order."); button.prop("disabled", false);
   });
+});
 </script>
 {% endblock %}
