@@ -25,7 +25,9 @@ class Order(models.Model):
     is_paid = models.BooleanField(default=False)
     gateway_order_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
     gateway_payment_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
-    payment_status = models.CharField(max_length=20, default="pending")
+    payment_status = models.CharField(max_length=30, default="pending")
+    payment_expires_at = models.DateTimeField(null=True, blank=True)
+    stock_released = models.BooleanField(default=False)
     idempotency_key = models.UUIDField(
         unique=True,
         null=True,
